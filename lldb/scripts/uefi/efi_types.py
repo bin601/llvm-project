@@ -1,0 +1,163 @@
+"""EFI type tables: EFI_STATUS codes, GUIDs, memory types, and formatting utilities."""
+
+import struct
+import uuid
+
+# ---------------------------------------------------------------------------
+# EFI_STATUS codes  (UEFI Specification 2.10, Appendix D)
+# ---------------------------------------------------------------------------
+
+# High bit set → error; bits 62-0 → warning (high bit clear, non-zero)
+_EFI_STATUS_ERROR_BIT = 1 << 63
+
+EFI_STATUS_CODES = {
+    0x0000000000000000: "EFI_SUCCESS",
+    # Warnings
+    0x0000000000000001: "EFI_WARN_UNKNOWN_GLYPH",
+    0x0000000000000002: "EFI_WARN_DELETE_FAILURE",
+    0x0000000000000003: "EFI_WARN_WRITE_FAILURE",
+    0x0000000000000004: "EFI_WARN_BUFFER_TOO_SMALL",
+    0x0000000000000005: "EFI_WARN_STALE_DATA",
+    0x0000000000000006: "EFI_WARN_FILE_SYSTEM",
+    0x0000000000000007: "EFI_WARN_RESET_REQUIRED",
+    # Errors
+    0x8000000000000001: "EFI_LOAD_ERROR",
+    0x8000000000000002: "EFI_INVALID_PARAMETER",
+    0x8000000000000003: "EFI_UNSUPPORTED",
+    0x8000000000000004: "EFI_BAD_BUFFER_SIZE",
+    0x8000000000000005: "EFI_BUFFER_TOO_SMALL",
+    0x8000000000000006: "EFI_NOT_READY",
+    0x8000000000000007: "EFI_DEVICE_ERROR",
+    0x8000000000000008: "EFI_WRITE_PROTECTED",
+    0x8000000000000009: "EFI_OUT_OF_RESOURCES",
+    0x800000000000000A: "EFI_VOLUME_CORRUPTED",
+    0x800000000000000B: "EFI_VOLUME_FULL",
+    0x800000000000000C: "EFI_NO_MEDIA",
+    0x800000000000000D: "EFI_MEDIA_CHANGED",
+    0x800000000000000E: "EFI_NOT_FOUND",
+    0x800000000000000F: "EFI_ACCESS_DENIED",
+    0x8000000000000010: "EFI_NO_RESPONSE",
+    0x8000000000000011: "EFI_NO_MAPPING",
+    0x8000000000000012: "EFI_TIMEOUT",
+    0x8000000000000013: "EFI_NOT_STARTED",
+    0x8000000000000014: "EFI_ALREADY_STARTED",
+    0x8000000000000015: "EFI_ABORTED",
+    0x8000000000000016: "EFI_ICMP_ERROR",
+    0x8000000000000017: "EFI_TFTP_ERROR",
+    0x8000000000000018: "EFI_PROTOCOL_ERROR",
+    0x8000000000000019: "EFI_INCOMPATIBLE_VERSION",
+    0x800000000000001A: "EFI_SECURITY_VIOLATION",
+    0x800000000000001B: "EFI_CRC_ERROR",
+    0x800000000000001C: "EFI_END_OF_MEDIA",
+    0x800000000000001F: "EFI_END_OF_FILE",
+    0x8000000000000020: "EFI_INVALID_LANGUAGE",
+    0x8000000000000021: "EFI_COMPROMISED_DATA",
+    0x8000000000000023: "EFI_HTTP_ERROR",
+}
+
+EFI_MEMORY_TYPES = {
+    0:  "EfiReservedMemoryType",
+    1:  "EfiLoaderCode",
+    2:  "EfiLoaderData",
+    3:  "EfiBootServicesCode",
+    4:  "EfiBootServicesData",
+    5:  "EfiRuntimeServicesCode",
+    6:  "EfiRuntimeServicesData",
+    7:  "EfiConventionalMemory",
+    8:  "EfiUnusableMemory",
+    9:  "EfiACPIReclaimMemory",
+    10: "EfiACPIMemoryNVS",
+    11: "EfiMemoryMappedIO",
+    12: "EfiMemoryMappedIOPortSpace",
+    13: "EfiPalCode",
+    14: "EfiPersistentMemory",
+    15: "EfiUnacceptedMemoryType",
+}
+
+# Well-known EFI protocol GUIDs (a selection of the most common ones)
+EFI_PROTOCOL_GUIDS = {
+    "8b843e20-8132-4852-90cc-551a4e4a7f1c": "EFI_DEVICE_PATH_TO_TEXT_PROTOCOL_GUID",
+    "05c99a21-c70f-4ad2-8a5f-35df3343f51e": "EFI_DEVICE_PATH_FROM_TEXT_PROTOCOL_GUID",
+    "09576e91-6d3f-11d2-8e39-00a0c969723b": "EFI_DEVICE_PATH_PROTOCOL_GUID",
+    "387477c1-69c7-11d2-8e39-00a0c969723b": "EFI_SIMPLE_TEXT_INPUT_PROTOCOL_GUID",
+    "dd9e7534-7762-4698-8c14-f58517a625aa": "EFI_SIMPLE_TEXT_INPUT_EX_PROTOCOL_GUID",
+    "387477c2-69c7-11d2-8e39-00a0c969723b": "EFI_SIMPLE_TEXT_OUTPUT_PROTOCOL_GUID",
+    "31878c87-0b75-11d5-9a4f-0090273fc14d": "EFI_SIMPLE_POINTER_PROTOCOL_GUID",
+    "8868e871-e4f1-11d3-bc22-0080c73c8881": "EFI_ABSOLUTE_POINTER_PROTOCOL_GUID",
+    "bb25cf6f-f1d4-11d2-9a0c-0090273fc1fd": "EFI_SERIAL_IO_PROTOCOL_GUID",
+    "107a772c-d5e1-11d4-9a46-0090273fc14d": "EFI_UNICODE_COLLATION_PROTOCOL_GUID",
+    "964e5b22-6459-11d2-8e39-00a0c969723b": "EFI_SIMPLE_FILE_SYSTEM_PROTOCOL_GUID",
+    "09576e93-6d3f-11d2-8e39-00a0c969723b": "EFI_FILE_INFO_GUID",
+    "964e5b21-6459-11d2-8e39-00a0c969723b": "EFI_DISK_IO_PROTOCOL_GUID",
+    "cbd6e7d1-15c3-4f31-8d98-7a5785a70f26": "EFI_DISK_IO2_PROTOCOL_GUID",
+    "1d3de7f0-0807-424f-aa69-11a54e19a46f": "EFI_ATA_PASS_THRU_PROTOCOL_GUID",
+    "a19832b9-ac25-11d3-9a2d-0090273fc14d": "EFI_PCI_IO_PROTOCOL_GUID",
+    "2f707ebb-4a1a-11d4-9a38-0090273fc14d": "EFI_PCI_ROOT_BRIDGE_IO_PROTOCOL_GUID",
+    "4cf5b200-68b8-4ca5-9eec-b23e3f50029a": "EFI_PCI_ENUMERATION_COMPLETE_GUID",
+    "6441f818-6362-4e44-b570-7dba31dd2453": "EFI_NETWORK_INTERFACE_IDENTIFIER_PROTOCOL_GUID",
+    "e5dd1403-d622-c24e-8488-c71b17f5e802": "EFI_SIMPLE_NETWORK_PROTOCOL_GUID",
+    "a4c751fc-23ae-4c3e-92e9-4964cf63f349": "EFI_IP4_CONFIG2_PROTOCOL_GUID",
+    "9a9a9220-c4cb-11d2-8e39-00a0c969723b": "EFI_SCSI_IO_PROTOCOL_GUID",
+    "1e5a432c-0466-4cf0-b63a-3f2c1f8a8af6": "EFI_SCSI_PASS_THRU_PROTOCOL_GUID",
+    "932f47e6-2362-4002-803e-3cd54b138f85": "EFI_USB2_HC_PROTOCOL_GUID",
+    "2b2f68d6-0cd2-44cf-8e8b-bba20b1b5b75": "EFI_USB_IO_PROTOCOL_GUID",
+    "18a031ab-b443-4d1a-a5c0-0c09261e9f71": "EFI_DRIVER_BINDING_PROTOCOL_GUID",
+    "6b30c738-a391-11d4-9a3b-0090273fc14d": "EFI_COMPONENT_NAME_PROTOCOL_GUID",
+    "107a772b-d5e1-11d4-9a46-0090273fc14d": "EFI_COMPONENT_NAME2_PROTOCOL_GUID",
+    "8b843e20-8132-4852-90cc-551a4e4a7f1c": "EFI_LOADED_IMAGE_PROTOCOL_GUID",
+    "5b1b31a1-9562-11d2-8e3f-00a0c969723b": "EFI_LOADED_IMAGE_PROTOCOL_GUID",
+    "bc62157e-3e33-4fec-9920-2d3b36d750df": "EFI_LOADED_IMAGE_DEVICE_PATH_PROTOCOL_GUID",
+    "11b34006-d85b-4d0a-a290-d5a571310ef7": "EFI_PCD_PROTOCOL_GUID",
+    "13a3f0f6-264a-3ef0-f2e0-dec512342f34": "EFI_GET_PCD_INFO_PROTOCOL_GUID",
+    "fc1bcdb0-7d31-49aa-936a-a4600d9dd083": "EFI_FV2_PROTOCOL_GUID",
+    "220e73b6-6bdb-4413-8405-b974b108619a": "EFI_FV_BLOCK_MAP_PROTOCOL_GUID",
+    "8f644fa9-e850-4db1-9ce2-0b44698e8da4": "EFI_SECURITY_ARCH_PROTOCOL_GUID",
+    "a46423e3-4617-49f1-b9ff-d1bfa9115839": "EFI_SECURITY2_ARCH_PROTOCOL_GUID",
+    "665e3ff5-46cc-11d4-9a38-0090273fc14d": "EFI_RUNTIME_ARCH_PROTOCOL_GUID",
+    "26baccb1-6f42-11d4-bce7-0080c73c8881": "EFI_CPU_ARCH_PROTOCOL_GUID",
+    "26baccb2-6f42-11d4-bce7-0080c73c8881": "EFI_CPU_IO2_PROTOCOL_GUID",
+    "1d85cd7f-f43d-11d2-9a0c-0090273fc14d": "EFI_METRONOME_ARCH_PROTOCOL_GUID",
+    "26baccb3-6f42-11d4-bce7-0080c73c8881": "EFI_TIMER_ARCH_PROTOCOL_GUID",
+    "b7dfb4e1-052f-449f-87be-9818fc91b733": "EFI_DXE_MM_READY_TO_LOCK_PROTOCOL_GUID",
+    "784b0cd3-75af-4c5c-b8a3-4e1ed18a0f08": "EFI_SMM_BASE2_PROTOCOL_GUID",
+    "f4ccbfb7-f6e0-47fd-9dd4-10a8f150c191": "EFI_SMM_CPU_PROTOCOL_GUID",
+    "c2702b74-800c-4131-8746-8fb5b89ce4ac": "EFI_SMM_COMMUNICATION_PROTOCOL_GUID",
+    "aede5f4c-a93a-46ba-ac7c-e0c65cde9ba1": "EFI_DEBUG_SUPPORT_PROTOCOL_GUID",
+    "27cfac88-46cc-11d4-9a38-0090273fc14d": "EFI_DECOMPRESS_PROTOCOL_GUID",
+    "56ec3091-954c-11d2-8e3f-00a0c969723b": "EFI_HASHED_IMAGE_PROTOCOL_GUID",
+}
+
+
+def decode_status(value: int) -> str:
+    """Return the EFI_STATUS name for *value*, or a hex fallback."""
+    name = EFI_STATUS_CODES.get(value & 0xFFFFFFFFFFFFFFFF)
+    if name:
+        return name
+    if value & _EFI_STATUS_ERROR_BIT:
+        return f"EFI_ERROR(0x{value & ~_EFI_STATUS_ERROR_BIT:x})"
+    return f"EFI_WARN(0x{value:x})"
+
+
+def format_guid(raw: bytes) -> str:
+    """Format a 16-byte EFI GUID as the standard xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx string.
+
+    EFI GUIDs store the first three fields in little-endian.
+    """
+    if len(raw) != 16:
+        raise ValueError(f"GUID must be 16 bytes, got {len(raw)}")
+    d1, d2, d3 = struct.unpack_from("<IHH", raw, 0)
+    d4 = raw[8:16]
+    return f"{d1:08x}-{d2:04x}-{d3:04x}-{d4[0]:02x}{d4[1]:02x}-{d4[2]:02x}{d4[3]:02x}{d4[4]:02x}{d4[5]:02x}{d4[6]:02x}{d4[7]:02x}"
+
+
+def lookup_guid(raw_or_str) -> str:
+    """Return the protocol name for a GUID (bytes or formatted string), or the GUID itself."""
+    if isinstance(raw_or_str, (bytes, bytearray)):
+        guid_str = format_guid(bytes(raw_or_str))
+    else:
+        guid_str = str(raw_or_str).lower()
+    return EFI_PROTOCOL_GUIDS.get(guid_str, guid_str)
+
+
+def memory_type_name(type_id: int) -> str:
+    return EFI_MEMORY_TYPES.get(type_id, f"EfiMemoryType({type_id})")
